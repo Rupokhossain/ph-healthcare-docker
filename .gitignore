@@ -1,6 +1,4 @@
 node_modules
-.env
-.env.*
 !.env.example
 dist
 
@@ -10,5 +8,5 @@ dist
 pnpm-lock.yaml
 yarn.lock
 pnpm-workspace.yaml
-.vscode
 .env.example
+config.bat
