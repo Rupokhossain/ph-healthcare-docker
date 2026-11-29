@@ -1,0 +1,85 @@
+services:
+  # ১. PostgreSQL ডেটাবেজ
+  postgres-db:
+    image: postgres
+    container_name: ph_postgres
+    restart: always
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: mysecretpassword
+      POSTGRES_DB: ph_healthcare
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ph_healthcare"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ২. Redis সার্ভিস (OTP ও bKash টোকেনের জন্য)
+  redis-db:
+    image: redis:alpine
+    container_name: ph_redis
+    restart: always
+    command: redis-server --requirepass myredispassword
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "REDISCLI_AUTH=myredispassword redis-cli ping | grep PONG",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ৩. PH Healthcare ব্যাকএন্ড অ্যাপ (Hot-Reload সহ)
+  backend-app:
+    build: .
+    container_name: ph_backend
+    restart: always
+    ports:
+      - "5000:5000"
+    command: sh -c "npx prisma migrate deploy && npx tsx watch src/server.ts"
+    env_file:
+      - .env
+    environment:
+      PORT: "5000"
+      DATABASE_URL: "postgresql://postgres:mysecretpassword@postgres-db:5432/ph_healthcare?schema=public"
+      REDIS_HOST: "redis-db"
+      REDIS_PORT: "6379"
+      REDIS_USER: "default"
+      REDIS_PASSWORD: "myredispassword"
+    develop:
+      watch:
+        - action: sync
+          path: ./src
+          target: /app/src
+          ignore:
+            - generated/
+        - action: rebuild
+          path: package.json
+    depends_on:
+      postgres-db:
+        condition: service_healthy
+      redis-db:
+        condition:
+          service_healthy
+
+          # ৪. Nginx Reverse Proxy
+  nginx:
+    image: nginx:alpine
+    container_name: ph_nginx
+    restart: always
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - backend-app
+
+volumes:
+  pgdata:
